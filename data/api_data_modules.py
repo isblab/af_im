@@ -769,18 +769,27 @@ class SeqResDict():
 		Asym, Auth asym ID
 		SEQRES and PDB residue numbering
 	"""
-	def __init__ (self, pdb_ids_list: List[str],
-					pdb_struct_dir: str,
-					cores: int,
-					max_sys_length: int,
-					frac_coverage: float ):
+	def __init__ (
+		self,
+		pdb_ids_list: List[str],
+		pdb_struct_dir: str,
+		cores: int,
+		max_sys_length: int,
+		frac_coverage: float,
+		exclude_monomer: bool = True,
+		exclude_homomer: bool = False,
+		exclude_heteromer: bool = False
+
+	):
 		self.pdb_ids_list = pdb_ids_list
 		self.pdb_struct_dir = pdb_struct_dir
 
 		self.cores = cores
 		self.max_sys_length = max_sys_length
 		self.frac_coverage = frac_coverage
-		self.exclude_monomer = True
+		self.exclude_monomer = exclude_monomer
+		self.exclude_homomer = exclude_homomer
+		self.exclude_heteromer = exclude_heteromer
 
 		self.seqres_dict = {}
 		self.resolution_dict = {}
@@ -808,12 +817,11 @@ class SeqResDict():
 		Create an empty logs dict with all required keys.
 		"""
 		self.cif_logs = {
-		k:[[], 0] for k in ["no_protein_entity",
-							"monomer",
-							"exceed_max_length",
-							"low_coverage",
-							"length_mismatch",
-							"non_standard_aa"]
+		k:[[], 0] for k in [
+			"no_protein_entity", "monomer", "homomer", "heteromer",
+			"exceed_max_length", "low_coverage", "length_mismatch",
+			"non_standard_aa"
+			]
 		}
 
 
@@ -965,6 +973,7 @@ class SeqResDict():
 
 		obj = MmcifDictParser( file )
 		prot_entity_ids, _ = obj.get_protein_entity_ids()
+		prot_chain_ids = obj.get_protein_asym_ids()
 		resolution = obj.get_resolution()
 		seqres_dict = copy.deepcopy(
 			obj.get_protein_entity_details()
@@ -972,12 +981,23 @@ class SeqResDict():
 
 		del obj
 
-		if len( prot_entity_ids ) == 0:
+		if len( prot_chain_ids ) == 0:
 			logs["no_protein_entity"] = entry_id
 			cif_dict = None
 			coverage = []
-		elif len( prot_entity_ids ) == 1 and self.exclude_monomer:
+		# Only 1 chain
+		elif len( prot_chain_ids ) == 1 and self.exclude_monomer:
 			logs["monomer"] = entry_id
+			cif_dict = None
+			coverage = []
+		# Only 1 entity, but >1 chains -> homomer
+		elif len( prot_entity_ids ) == 1 and self.exclude_homomer:
+			logs["homomer"] = entry_id
+			cif_dict = None
+			coverage = []
+		# Multiplw chains -> heteromer
+		elif len( prot_entity_ids ) > 1 and self.exclude_heteromer:
+			logs["heteromer"] = entry_id
 			cif_dict = None
 			coverage = []
 		else:
