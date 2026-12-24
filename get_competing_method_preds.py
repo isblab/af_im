@@ -107,8 +107,8 @@ class CompetingMethodsRunner():
 				f"{self.model_config.pred_type} specified..."
 			)
 		print(
-			f"{prefix} prediction for {self.model} " +
-			f"with xl_type = {self.model_config['xl_type']}..."
+			f"{prefix} prediction for {self.model} "
+			# f"with xl_type = {self.model_config['xl_type']}..."
 			)
 		print( "-"*80, "\n" )
 
@@ -150,18 +150,19 @@ class CompetingMethodsRunner():
 		"""
 		Set the XL max bound according to the XL type used.
 		"""
-		if self.model_config.xl_type is None:
-			self.xl_max_bound = 0.0
-		elif self.model_config.xl_type == "short":
-			self.xl_max_bound = self.config_dict.benchmark.jwalk.short_linker
-		elif self.model_config.xl_type == "long":
-			self.xl_max_bound = self.config_dict.benchmark.jwalk.long_linker
-		elif self.model_config.xl_type in ["S1", "S2", "S1_2"]:
-			self.xl_max_bound = self.config_dict.benchmark.jwalk.short_linker
-		else:
-			raise ValueError( f"Invalid XL type: " +
-				f"{self.model_config['xl_type']} specified..."
-			)
+		self.xl_max_bound = self.config_dict.benchmark.jwalk.short_linker
+		# if self.model_config.xl_type is None:
+		# 	self.xl_max_bound = 0.0
+		# elif self.model_config.xl_type == "short":
+		# 	self.xl_max_bound = self.config_dict.benchmark.jwalk.short_linker
+		# elif self.model_config.xl_type == "long":
+		# 	self.xl_max_bound = self.config_dict.benchmark.jwalk.long_linker
+		# elif self.model_config.xl_type in ["S1", "S2", "S1_2"]:
+		# 	self.xl_max_bound = self.config_dict.benchmark.jwalk.short_linker
+		# else:
+		# 	raise ValueError( f"Invalid XL type: " +
+		# 		f"{self.model_config['xl_type']} specified..."
+		# 	)
 
 
 	def init_model_configs( self ):
@@ -327,7 +328,7 @@ class CompetingMethodsRunner():
 				residue -> {CHAIN_ID}-{RES_POS}-{RES}
 					CHAIN_ID -> numeric chain ID.
 					RES_POS -> residue position.
-					RES -> 1-letter aminao acid symbol.
+					RES -> 1-letter amino acid symbol.
 		We assign every XL the same FDR.
 		The XL file for our benchmark contain residues numbering
 			based on the PDB file (seq_id).
@@ -342,13 +343,12 @@ class CompetingMethodsRunner():
 			benchmark_name = self.benchmark_name,
 			sys_name = sys_name )
 		# xl_file = os.path.join( data_dir, f"interprotein_xls{self.sys_conf_suff}.csv" )
-		xl_type = "short" if self.model_config.xl_type == None else self.model_config.xl_type
+		# xl_type = "short" if self.model_config.xl_type == None else self.model_config.xl_type
 		xl_file = get_xl_file_path(
 			base_dir = self.base_dir,
 			benchmark_name = self.benchmark_name,
 			sys_name = sys_name,
-			xl_type = xl_type,
-			frac_fp = self.model_config.frac_fp
+			xl_file_suff = self.model_config.xl_file_suff
 		)
 
 		entity_chain_map = get_entity_chain_mapping(
@@ -384,7 +384,7 @@ class CompetingMethodsRunner():
 				# Do not add FP XLs as restraints.
 				print( "Skipping FP XLs..." )
 			else:
-				# ignore suplicate restraints.
+				# ignore duplicate restraints.
 				# 	GRASP is agnostic to A-B and B-A restraint.
 				if f"{residue1},{residue2}" in restraints_included or f"{residue2},{residue1}" in restraints_included:
 					continue
@@ -423,6 +423,10 @@ class CompetingMethodsRunner():
 			We have stored the feature dict as a .pkl.gz file.
 			Need to unzip and modify the path.
 			Delete the .pkl file.
+		Despite the fact that GRASP does not directly allow MSA subsampling
+			or not using templates, we can use the following hacks:
+			- Subsample the MSA to 1 in feature_dict.
+			- 0 the template feats in feature_dict.
 
 		Inputs:
 		----------
@@ -440,6 +444,17 @@ class CompetingMethodsRunner():
 		feat_file = f"{self.inputs['feat_dict_file'][sys_name]}"
 		pkl_feat_file = feat_file.removesuffix( ".gz" )
 		with gzip.open( feat_file ) as f_in:
+			if not self.model_config.use_templates:
+				feat_dict = pkl.load( f_in )
+				for k in [
+					"template_aatype", "template_all_atom_mask", "template_all_atom_positions"
+				]:
+					feat_dict[k] = np.zeros( feat_dict[k].shape )
+			if self.model_config.single_seq_mode:
+				feat_dict = pkl.load( f_in )
+				for k in ["msa", "msa_mask"]:
+					# [S, N]; S -> no. of seq; N -> no. of residues
+					feat_dict[k] = feat_dict[k][:]
 			with open( pkl_feat_file, "wb" ) as f_out:
 				shutil.copyfileobj( f_in, f_out )
 
@@ -462,7 +477,7 @@ class CompetingMethodsRunner():
 			"--iter_num", "5",
 			"--num_multimer_predictions_per_model", f"{self.model_config.num_models_multi}"
 		]
-		# subprocess.cal doe snot allow conrol over the process, so using Popen.
+		# subprocess.cal does not allow conrol over the process, so using Popen.
 		proc = subprocess.Popen( cmd, env = env )
 		return proc
 
@@ -633,13 +648,12 @@ class CompetingMethodsRunner():
 			entity sequence and residues positions.
 		"""
 		# xl_file = os.path.join( data_dir, f"interprotein_xls{self.sys_conf_suff}.csv" )
-		xl_type = "short" if self.model_config.xl_type == None else self.model_config.xl_type
+		# xl_type = "short" if self.model_config.xl_type == None else self.model_config.xl_type
 		xl_file = get_xl_file_path(
 			base_dir = self.base_dir,
 			benchmark_name = self.benchmark_name,
 			sys_name = sys_name,
-			xl_type = xl_type,
-			frac_fp = self.model_config.frac_fp
+			xl_file_suff = self.model_config.xl_file_suff
 		)
 
 		restraints_included = []
@@ -769,7 +783,7 @@ class CompetingMethodsRunner():
 			f"{device}",
 			f"{self.xl_max_bound}"
 		]
-		# subprocess.call() doe snot allow conrol over the process, so using Popen.
+		# subprocess.call() does not allow conrol over the process, so using Popen.
 		proc = subprocess.Popen( cmd, env = env )
 		return proc
 
@@ -798,7 +812,7 @@ class CompetingMethodsRunner():
 		sys_name: name of the complex modeled. For the benchmark,
 			it's the PDB ID.
 		"""
-		xl_type = "short" if self.model_config.xl_type == None else self.model_config.xl_type
+		# xl_type = "short" if self.model_config.xl_type == None else self.model_config.xl_type
 		data_dir = get_sys_data_dir_path(
 			base_dir = self.base_dir,
 			benchmark_name = self.benchmark_name,
@@ -807,8 +821,7 @@ class CompetingMethodsRunner():
 			base_dir = self.base_dir,
 			benchmark_name = self.benchmark_name,
 			sys_name = sys_name,
-			xl_type = xl_type,
-			frac_fp = self.model_config.frac_fp
+			xl_file_suff = self.model_config.xl_file_suff
 		)
 
 		entity_chain_map = get_entity_chain_mapping(
@@ -842,10 +855,10 @@ class CompetingMethodsRunner():
 				base_dir = self.base_dir,
 				benchmark_name = self.benchmark_name,
 				sys_name = sys_name,
-				xl_type = xl_type,
-				frac_fp = self.model_config.frac_fp
+				xl_file_suff = self.model_config.xl_file_suff
 			)
 
+			restraints_included = []
 			# Will add all Xl restraints as contacts for conditioning Boltz-2.
 			for row in yield_restraints(
 				sys_name = sys_name,
@@ -861,6 +874,12 @@ class CompetingMethodsRunner():
 					# Do not add FP XLs as restraints.
 					print( "Skipping FP XLs..." )
 				else:
+					# Ignore duplicate restraints: AB and BA.
+					restraint = f"{res1},{chain_id1},{res2},{chain_id2}"
+					restraint_inv = f"{res2},{chain_id2},{res1},{chain_id1}"
+					if restraint in restraints_included or restraint_inv in restraints_included:
+						continue
+					restraints_included.append( restraint )
 					contact = {
 						"contact": {
 							"token1": [chain_id1, int( res1 )-1],
@@ -907,6 +926,7 @@ class CompetingMethodsRunner():
 			"predict",
 			f"{self.inputs['restraints_file'][sys_name]}",
 			"--out_dir", f"{self.inputs['sys_dir_path'][sys_name]}",  # output dir.
+			"--max_msa_seqs", f"{self.model_config.max_msa_seqs}",
 			"--num_subsampled_msa", f"{self.model_config.num_subsampled_msa}",
 			"--recycling_steps", f"{self.model_config.recycling_steps}",
 			"--sampling_steps", f"{self.model_config.sampling_steps}",
@@ -917,7 +937,7 @@ class CompetingMethodsRunner():
 		]
 		if self.model_config.subsample_msa:
 			cmd.append( "--subsample_msa" )
-		# subprocess.call() doe snot allow conrol over the process, so using Popen.
+		# subprocess.call() does not allow conrol over the process, so using Popen.
 		proc = subprocess.Popen( cmd, env = env )
 		return proc
 
@@ -928,10 +948,6 @@ class CompetingMethodsRunner():
 		Create input files for running GRASP/AlphaLink2 on the benchmark.
 		"""
 		for sys_name in self.sys_to_model:
-			# if sys_name in self.logs["completed"]:
-			# 	print( f"Already completed for {sys_name}" )
-			# 	continue
-			# else:
 			print( f"Creating inputs for {sys_name} to run {self.model}" )
 			if self.model == "grasp":
 				self.create_inputs_for_grasp( sys_name = sys_name )
@@ -956,6 +972,9 @@ class CompetingMethodsRunner():
 		base = os.path.abspath( os.getcwd() )
 		gpu_id = int( self.device.split( ":" )[1] )
 		for idx, sys_name in enumerate( self.sys_to_model ):
+			if sys_name == "5xct":
+				# AlphaLink2 fails for this
+				continue
 			# if sys_name in self.logs["completed"] and sys_name not in ["6iww", "7agf"]:
 			if sys_name in self.logs["completed"]:
 				print( f"Already completed for {sys_name}" )
@@ -968,8 +987,6 @@ class CompetingMethodsRunner():
 				if self.model == "grasp":
 					proc = self.run_grasp_per_system( sys_name = sys_name, gpu_id = gpu_id )
 				elif self.model == "alphalink2":
-					if sys_name == "5xct":
-						continue
 					# AlphaLik2 must be run from the AlphaLinki2 dir.
 					os.chdir( self.alphalink2_dir )
 					proc = self.run_alphalink2_per_system( sys_name = sys_name, gpu_id = gpu_id )
