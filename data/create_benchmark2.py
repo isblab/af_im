@@ -158,7 +158,7 @@ class CreateBenchmark():
 			chain IDs associated with the entity.
 		"""
 		for sys_name in self.benchmark_pdb_ids:
-			for xl_type in ["short_xls", "long_xls", "fp_xls"]:
+			for xl_type in ["short_xls", "fp_xls"]:
 				if xl_type not in self.jwalk_xls_dict[sys_name]:
 					raise KeyError( f"XL type - {xl_type} does" +
 						"not exist for sys_name = {sys_name}..." )
@@ -249,9 +249,8 @@ class CreateBenchmark():
 		self,
 		tp_xls_df: pd.DataFrame,
 		fp_xls_df: pd.DataFrame,
-		frac_tp: float,
-		frac_fp: float,
-		max_xls: int
+		num_tp_xls: int,
+		num_fp_xls: int
 		) -> pd.DataFrame:
 		"""
 		Create an XL datset comprising the requires no. of TP and FP XLs.
@@ -264,6 +263,7 @@ class CreateBenchmark():
 			prot1,res1,prot2,res2
 		fp_xls_df: pd.dataFrame containing FP XLs in the following format
 			prot1,res1,prot2,res2
+		num_tp_xls, num_fp_xls: no. of TP/FP Xls to be selected.
 		frac_tp: fraction of TP XLs required.
 		frac_fp: fraction of FP XLs required.
 		max_xls: max no. of XLs required.
@@ -273,9 +273,6 @@ class CreateBenchmark():
 		xls_df: pd.DataFrame containing the sampled subset of
 			TP and FP XLs based on the specified fractions.
 		"""
-		num_tp_xls = math.ceil( frac_tp*max_xls )
-		num_fp_xls = math.ceil( frac_fp*max_xls )
-
 		tp_xls = self.sample_tp_xls(
 			tp_xls_df = tp_xls_df,
 			num_tp_xls = num_tp_xls )
@@ -296,59 +293,33 @@ class CreateBenchmark():
 	def create_xl_dataset( self ):
 		"""
 		For each system, create the following three XL datasets:
-			1. short linker XLs: containing TP XLs with Ca-ca distance
+			short linker XLs: containing TP XLs with Ca-ca distance
 				<short_linker length specified in the config file.
-			2. long linker XLs: containing TP XLs with Ca-ca distance
-				>short_linker length and <= long_linker length
-				specified in the config file.
-			3. FP XLs: create a dataset comprising only FP Xls.
+			# 2. long linker XLs: containing TP XLs with Ca-ca distance
+			# 	>short_linker length and <= long_linker length
+			# 	specified in the config file.
+			# 3. FP XLs: create a dataset comprising only FP Xls.
 		"""
-		frac_tp, frac_fp = self.dataset_configs.jwalk.frac_tp_fp
-		max_xls = self.dataset_configs.jwalk.num_inter_xls
+		num_tp_xls = self.dataset_configs.jwalk.num_inter_tp_xls
+		num_fp_xls = self.dataset_configs.jwalk.num_inter_fp_xls
 
 		for sys_name in self.jwalk_xls_dict:
-			# Short linker XL dataset.
-			#--------------------
 			short_xls = self.xl_mixer(
 				tp_xls_df = self.jwalk_xls_dict[sys_name]["short_xls"],
 				fp_xls_df = self.jwalk_xls_dict[sys_name]["fp_xls"],
-				frac_tp = frac_tp,
-				frac_fp = frac_fp,
-				max_xls = max_xls
-			)
-
-			# Long linker XL dataset.
-			#--------------------
-			long_xls = self.xl_mixer(
-				tp_xls_df = self.jwalk_xls_dict[sys_name]["long_xls"],
-				fp_xls_df = self.jwalk_xls_dict[sys_name]["fp_xls"],
-				frac_tp = frac_tp,
-				frac_fp = frac_fp,
-				max_xls = max_xls
-			)
-
-			# FP XLs dataset.
-			#--------------------
-			fp_xls = self.xl_mixer(
-				tp_xls_df = self.jwalk_xls_dict[sys_name]["short_xls"],
-				fp_xls_df = self.jwalk_xls_dict[sys_name]["fp_xls"],
-				frac_tp = 0.0,
-				frac_fp = 1.0,
-				max_xls = max_xls
+				num_tp_xls = num_tp_xls,
+				num_fp_xls = num_fp_xls
 			)
 
 			self.xl_datasets[sys_name] = {
-				"short_xls": short_xls,
-				"long_xls": long_xls,
-				"fp_xls": fp_xls
+				"short_xls": short_xls
 			}
 
 	################################################################################
 	################################################################################
 	def get_sys_xl_file_paths( self, sys_name: str ) -> Tuple[str, str, str]:
 		"""
-		Get the file path for the .csv file containing
-			XLs of the required xl_type.
+		Get the file path for the .csv file containing XLs.
 
 		Inputs:
 		----------
@@ -357,32 +328,16 @@ class CreateBenchmark():
 
 		Returns:
 		----------
-		short_xl_file: .csv file path for XLs with short linker.
-		long_xl_file: .csv file path for XLs with long linker.
-		fp_xl_file: .csv file path for FP XLs.
+		xl_file: .csv file path for XLs.
 		"""
 		short_xl_file = get_xl_file_path(
 			base_dir = self.base_dir,
 			benchmark_name = self.benchmark_name,
 			sys_name = sys_name,
-			xl_type = "short",
-			frac_fp = self.dataset_configs.jwalk.frac_tp_fp[1]
+			# xl_type = "short",
+			xl_file_suff = self.dataset_configs.jwalk.xl_file_suff
 			)
-		long_xl_file = get_xl_file_path(
-			base_dir = self.base_dir,
-			benchmark_name = self.benchmark_name,
-			sys_name = sys_name,
-			xl_type = "long",
-			frac_fp = self.dataset_configs.jwalk.frac_tp_fp[1]
-			)
-		# fp_xl_file = get_xl_file_path(
-		# 	base_dir = self.base_dir,
-		# 	benchmark_name = self.benchmark_name,
-		# 	sys_name = sys_name,
-		# 	xl_type = "fp",
-		# 	frac_fp = self.dataset_configs.frac_tp_fp[1]
-		# 	)
-		return short_xl_file, long_xl_file #, fp_xl_file
+		return short_xl_file
 
 	################################################################################
 	def create_sys_dir( self, sys_name: str ) -> str:
@@ -530,7 +485,7 @@ class CreateBenchmark():
 		----------
 		sys_dict: dict containing the configs for the system to be modeled.
 		"""
-		short_xl_file, long_xl_file = self.get_sys_xl_file_paths(
+		xl_file = self.get_sys_xl_file_paths(
 			sys_name = sys_name
 		)
 		sys_dict = {
@@ -539,12 +494,12 @@ class CreateBenchmark():
 			"entity": entities,
 			"short_xl_restraint": {
 				"xl_max_bound": self.dataset_configs.jwalk.short_linker,
-				"file_name": short_xl_file,
+				"file_name": xl_file,
 			},
-			"long_xl_restraint": {
-				"xl_max_bound": self.dataset_configs.jwalk.long_linker,
-				"file_name": long_xl_file,
-			},
+			# "long_xl_restraint": {
+			# 	"xl_max_bound": self.dataset_configs.jwalk.long_linker,
+			# 	"file_name": long_xl_file,
+			# },
 			# "fp_xl_restraint": {
 			# 	# FP XLs are evaluated at short_linker length.
 			# 	"xl_max_bound": self.dataset_configs.jwalk.short_linker,
@@ -592,12 +547,9 @@ class CreateBenchmark():
 		sys_name: we use the PDB ID as a unique identifier for a complex.
 			Aka entry_id.
 		"""
-		xl_file_paths = self.get_sys_xl_file_paths( sys_name = sys_name )
-		xl_types = ( "short_xls", "long_xls")
-		# xl_types = ( "short_xls", "long_xls", "fp_xls" )
-		for xl_type, xl_file in zip( xl_types, xl_file_paths ):
-			xl_df = self.xl_datasets[sys_name][xl_type]
-			xl_df.to_csv( xl_file, index = False )
+		xl_file = self.get_sys_xl_file_paths( sys_name = sys_name )
+		xl_df = self.xl_datasets[sys_name]["short_xls"]
+		xl_df.to_csv( xl_file, index = False )
 
 	################################################################################
 	def create_system_inputs_for_modeling( self ):
@@ -630,11 +582,8 @@ class CreateBenchmark():
 			Residue positions
 			Total length
 			Total Short linker XLs
-			Total Long linker XLs
 			Total FP XLs
 			Selected Short linker XLs
-			Selected Long linker XLs
-			Selected FP XLs
 		"""
 		flat_dict = {k:[] for k in [
 			"PDB ID", "Polymer entity",
@@ -643,11 +592,8 @@ class CreateBenchmark():
 			"Residue positions",
 			"Total length",
 			"Total short linker XLs",
-			"Total Long linker XLs",
 			"Total FP XLs",
 			"Selected short linker XLs",
-			"Selected long linker XLs",
-			"Selected FP XLs"
 			]}
 		for sys_name in self.benchmark_pdb_ids:
 			entity_ids = list( self.seqres_dict[sys_name].keys() )
@@ -677,21 +623,12 @@ class CreateBenchmark():
 			flat_dict["Total short linker XLs"].append(
 				self.jwalk_xls_dict[sys_name]["short_xls"].shape[0]
 			)
-			flat_dict["Total Long linker XLs"].append(
-				self.jwalk_xls_dict[sys_name]["long_xls"].shape[0]
-			)
 			flat_dict["Total FP XLs"].append(
 				self.jwalk_xls_dict[sys_name]["fp_xls"].shape[0]
 			)
 			# Log the no. of XLs that were selected.
 			flat_dict["Selected short linker XLs"].append(
 				self.xl_datasets[sys_name]["short_xls"].shape[0]
-			)
-			flat_dict["Selected long linker XLs"].append(
-				self.xl_datasets[sys_name]["long_xls"].shape[0]
-			)
-			flat_dict["Selected FP XLs"].append(
-				self.xl_datasets[sys_name]["fp_xls"].shape[0]
 			)
 
 		df = pd.DataFrame( flat_dict )
