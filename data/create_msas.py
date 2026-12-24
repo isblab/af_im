@@ -359,6 +359,8 @@ class MsaPipeline():
 		Check if all the required alignment files exist or not.
 		For monomers,
 			bfd_unirefclust_hits.a3m
+			mgnify_hits.sto
+			uniref90_hits.sto
 		For multimers,
 			bfd_unirefclust_hits.a3m
 			hmm_output.sto
@@ -375,7 +377,10 @@ class MsaPipeline():
 		----------
 		aln_exist: True if all required fils exists.
 		"""
-		monomer_files = ["bfd_unirefclust_hits.a3m"]
+		monomer_files = [
+			"bfd_unirefclust_hits.a3m", "mgnify_hits.sto",
+			"uniref90_hits.sto"
+		]
 		multimer_files = [
 			"bfd_unirefclust_hits.a3m", "hmm_output.sto",
 			"mgnify_hits.sto", "uniprot_hits.sto", "uniref90_hits.sto"
@@ -553,9 +558,16 @@ class MsaPipeline():
 			fp.write(
 				'\n'.join([f">{tag}\n{seq}" for tag, seq in zip( tags, seqs)] )
 			)
-		feature_dict = data_processor.process_fasta(
-			fasta_path = tmp_fasta_path, alignment_dir = alignment_dir,
-		)
+		if self.is_multimer:
+			feature_dict = data_processor.process_fasta(
+				fasta_path = tmp_fasta_path, alignment_dir = alignment_dir,
+			)
+		else:
+			# Monomer: alignments live in alignment_dir/{tag}/
+			feature_dict = data_processor.process_fasta(
+				fasta_path = tmp_fasta_path,
+				alignment_dir = os.path.join( alignment_dir, tags[0] ),
+			)
 
 		# Remove temporary FASTA file
 		os.remove( tmp_fasta_path )
@@ -702,7 +714,7 @@ if __name__ == "__main__":
 	parser.add_argument(
 		"-b", "--benchmark",
 		type = str, required = True,
-		help = "Specify the benchmark: crosslink/multistate." )
+		help = "Specify the benchmark: heteromer/homomer/abag/multistate." )
 	parser.add_argument(
 		"-p", "--pred_type",
 		required = False, action = "store_true",
