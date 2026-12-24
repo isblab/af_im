@@ -151,8 +151,8 @@ def get_xl_file_path(
 	base_dir: str,
 	benchmark_name: str,
 	sys_name: str,
-	xl_type: str,
-	frac_fp: str
+	xl_file_suff: str,
+	# frac_fp: str
 	) -> str:
 	"""
 	Return the path to the XLs .csv file for the given system.
@@ -173,10 +173,10 @@ def get_xl_file_path(
 		benchmark_name = benchmark_name,
 		sys_name = sys_name )
 
-	if xl_type in ["S1", "S2", "S1_2"]:
-		file = f"interprotein_xls_{xl_type}.csv"
+	if xl_file_suff in ["S1", "S2", "S1_2"]:
+		file = f"interprotein_xls.csv"
 	else:
-		file = f"interprotein_xls_{xl_type}_{frac_fp}.csv"
+		file = f"interprotein_xls_{xl_file_suff}.csv"
 
 	xl_file_path = os.path.join( data_dir, file )
 	return xl_file_path
