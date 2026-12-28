@@ -24,10 +24,12 @@ from utils.mappings import (
 	create_pdb_num_to_seq_id_mapping,
 	map_xls_to_seq_id
 	)
-from api_data_modules import( DownloadPdbStructure,
-								SeqResDict )
+from data.api_data_modules import (
+	DownloadPdbStructure,
+	SeqResDict
+)
 
-from simulate_data import ( SimulateCrosslinks ) 
+from data.simulate_data import ( SimulateCrosslinks ) 
 
 
 class Metadata():
@@ -53,6 +55,9 @@ class Metadata():
 		"""
 		Note: True positive (TP/tp); False positive (FP/fp); Cross-link (XL)
 		"""
+		print(
+			f"Collecting metadata for {self.benchmark_name} benchmark\n" + "-"*50 + "\n"
+		)
 		self.create_required_paths()
 		self.create_required_dir()
 
@@ -135,8 +140,10 @@ class Metadata():
 		"""
 		Obtain the PDB IDs from the input files of the required benchmark.
 		"""
-		if self.benchmark_name == "crosslink":
+		if self.benchmark_name in ["crosslink", "homomer", "heteromer"]:
 			self.benchmark_pdb_ids_list = self.get_pdb_ids_for_xl_benchmark()
+		elif self.benchmark_name == "abag":
+			self.benchmark_pdb_ids_list = self.get_pdb_ids_for_abag_benchmark()
 		else:
 			raise ValueError( "Unsupported benchmark specified..." )
 
@@ -155,8 +162,6 @@ class Metadata():
 		print( f"PDB IDs from AF Unmasked PDB benchmark: {len( afu )}" )
 		foldbench = self.parse_foldbench_benchmark()
 		print( f"PDB IDs from FoldBench benchmark: {len( foldbench )}" )
-		sabdab = self.parse_sabdab_benchmark()
-		print( f"PDB IDs from SAbDab benchmark: {len( sabdab )}" )
 		pinder = self.parse_pinder_benchmark()
 		print( f"PDB IDs from PINDER benchmark: {len( pinder )}" )
 		afmb = self.parse_afmb_benchmark()
@@ -165,7 +170,27 @@ class Metadata():
 		# Remove duplicate PDB IDs and sort.
 		pdb_ids = sorted(
 			list(
-				set( afu + foldbench + sabdab + pinder + afmb )
+				set( afu + foldbench + pinder + afmb )
+			)
+		)
+		return pdb_ids
+
+
+	def get_pdb_ids_for_abag_benchmark( self ) -> List[str]:
+		"""
+		For the Antibodu-Antigen benchmark, obtain PDB IDs from,
+			SAbDab database
+			Antigen-Antibody benchmark from FoldBench
+		"""
+		foldbench = self.parse_foldbench_benchmark( abag = True )
+		print( f"PDB IDs from FoldBench benchmark: {len( foldbench )}" )
+		sabdab = self.parse_sabdab_benchmark()
+		print( f"PDB IDs from SAbDab benchmark: {len( sabdab )}" )
+
+		# Remove duplicate PDB IDs and sort.
+		pdb_ids = sorted(
+			list(
+				set( foldbench + sabdab )
 			)
 		)
 		return pdb_ids
@@ -207,21 +232,24 @@ class Metadata():
 		return pdb_ids
 
 
-	def parse_foldbench_benchmark( self ) -> List[str]:
+	def parse_foldbench_benchmark( self, abag: bool = False ) -> List[str]:
 		"""
 		.csv file was obtained from https://github.com/BEAM-Labs/FoldBench.git
 		Will parse the following as specified:
-			Protein-protein benchmark.
-			Protein-peptide benchmark.
-			Antigen-antibody benchmark.
+			Protein-protein benchmark
+			Protein-peptide benchmark
+		If abag is True, return PDB IDs from
+			Antigen-antibody benchmark
 		"""
 		prot_prot = pd.read_csv( self.dataset_configs.datasets.foldbench_prot_prot )
 		prot_pep = pd.read_csv( self.dataset_configs.datasets.foldbench_prot_pep )
-		abag = pd.read_csv( self.dataset_configs.datasets.foldbench_abag )
+		abag_entry = pd.read_csv( self.dataset_configs.datasets.foldbench_abag )
 
-		pdb_ids = prot_prot["pdb_id"].str.split( "-" ).str[0].tolist()
-		pdb_ids += prot_pep["pdb_id"].str.split( "-" ).str[0].tolist()
-		pdb_ids += abag["pdb_id"].str.split( "-" ).str[0].tolist()
+		if abag:
+			pdb_ids = abag_entry["pdb_id"].str.split( "-" ).str[0].tolist()
+		else:
+			pdb_ids = prot_prot["pdb_id"].str.split( "-" ).str[0].tolist()
+			pdb_ids += prot_pep["pdb_id"].str.split( "-" ).str[0].tolist()
 
 		return pdb_ids
 
@@ -337,8 +365,12 @@ class Metadata():
 				pdb_ids_list = self.benchmark_pdb_ids_list,
 				pdb_struct_dir = self.pdb_struct_dir,
 				cores = self.dataset_configs.globals.cores,
+				min_chain_length = self.dataset_configs.globals.min_chain_length,
 				max_sys_length = self.dataset_configs.globals.max_sys_length,
-				frac_coverage = self.dataset_configs.globals.frac_coverage
+				frac_coverage = self.dataset_configs.globals.frac_coverage,
+				exclude_monomer = self.dataset_configs.globals.exclude_monomer,
+				exclude_homomer = self.dataset_configs.globals.exclude_homomer,
+				exclude_heteromer = self.dataset_configs.globals.exclude_heteromer
 				)
 			obj.forward()
 
@@ -355,7 +387,16 @@ class Metadata():
 			self.pdb_num_seq_id_map = create_pdb_num_to_seq_id_mapping(
 				seqres_dict = self.seqres_dict
 			)
-			
+
+			# Experimental resolution filter
+			print( "Removing entries with poor resolution..." )
+			res_cutoff = self.dataset_configs.globals.resolution_cutoff
+			all_entries = list( self.seqres_dict.keys() )
+			for entry_id in all_entries:
+				if self.resolution_dict[entry_id][0] > res_cutoff:
+					self.seqres_dict.pop( entry_id )
+			print( f"{len( self.seqres_dict )} entries remain...\n" )
+
 			np.save( self.seqres_dict_file,
 					self.seqres_dict,
 					allow_pickle = True )
@@ -365,8 +406,7 @@ class Metadata():
 			write_json( self.resolution_dict, self.resolution_dict_file )
 
 			write_json( self.logs, self.logs_file )
-
-		self.benchmark_pdb_ids_list = list( self.seqres_dict.keys() )
+		self.benchmark_pdb_ids_list = sorted( list( self.seqres_dict.keys() ) )
 
 
 	def update_resolution_dict( self ):
@@ -389,7 +429,7 @@ class Metadata():
 			if "resolution_combined" in entry_data["rcsb_entry_info"]:
 				resolution = entry_data["rcsb_entry_info"]["resolution_combined"]
 			else:
-				resolution = 0.0
+				resolution = [0.0]
 			return entry_id, resolution
 
 		with ThreadPoolExecutor( self.dataset_configs.globals.cores ) as executor:
@@ -460,11 +500,15 @@ class Metadata():
 				pdb_struct_dir = self.pdb_struct_dir,
 				jwalk_dir = self.jwalk_output_dir,
 				struct_format = "pdb",
-				short_linker = self.dataset_configs.jwalk.short_linker,
-				long_linker = self.dataset_configs.jwalk.long_linker,
-				num_xls = self.dataset_configs.jwalk.num_inter_xls,
+				min_linker_length = self.dataset_configs.jwalk.min_linker_length,
+				max_linker_length = self.dataset_configs.jwalk.max_linker_length,
+				# long_linker = self.dataset_configs.jwalk.long_linker,
+				num_xls = self.dataset_configs.jwalk.num_inter_tp_xls,
 				cores = self.dataset_configs.globals.cores,
-				)
+				aa1 = self.dataset_configs.jwalk.xl_aa1,
+				aa2 = self.dataset_configs.jwalk.xl_aa2,
+				identical_xl_residues = self.dataset_configs.jwalk.identical_xl_residues
+			)
 			obj.forward()
 
 			self.xls_dict = copy.deepcopy( obj.xls_dict )
@@ -491,7 +535,7 @@ class Metadata():
 		"""
 		drop_pdb = []
 		for pdb_id in self.xls_dict:
-			for xl_type in ["short_xls", "long_xls", "fp_xls"]:
+			for xl_type in ["tp_xls", "fp_xls"]:
 				# df = self.xls_dict[pdb_id][xl_type]
 				df = map_xls_to_seq_id(
 					xl_df = self.xls_dict[pdb_id][xl_type],
