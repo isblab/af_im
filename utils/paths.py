@@ -601,13 +601,13 @@ def get_alphalink2_sys_files(
 	)
 	struct_file_list = []
 	output_file_list = []
-	for file in glob.glob( f"{sys_dir}/AlphaLink2_*.pdb" ):
+	for file in sorted( glob.glob( f"{sys_dir}/AlphaLink2_*.pdb" ) ):
 		if "best.pdb" in file:
 			continue
 		else:
 			struct_file_list.append( file )
 
-	for file in glob.glob( f"{sys_dir}/AlphaLink2_*.pkl.gz" ):
+	for file in sorted( glob.glob( f"{sys_dir}/AlphaLink2_*.pkl.gz" ) ):
 		output_file_list.append( file )
 
 	return struct_file_list, output_file_list
@@ -652,11 +652,11 @@ def get_grasp_sys_files(
 	)
 	struct_file_list = []
 	output_file_list = []
-	for file in glob.glob(
-		f"{sys_dir}/unrelaxed_model_1_multimer_v3_v11_*_final.pdb" ):
+	for file in sorted( glob.glob(
+		f"{sys_dir}/unrelaxed_model_1_multimer_v3_v11_*_final.pdb" ) ):
 		struct_file_list.append( file )
-	for file in glob.glob(
-		f"{sys_dir}/model_1_multimer_v3_v11_*_info.tsv" ):
+	for file in sorted( glob.glob(
+		f"{sys_dir}/model_1_multimer_v3_v11_*_info.tsv" ) ):
 		output_file_list.append( file )
 
 	return struct_file_list, output_file_list
@@ -709,11 +709,17 @@ def get_boltz2_sys_files(
 	conf_file_list = []
 	pae_file_list = []
 	boltz_pred_sub_dir = f"boltz_results_{sys_name}_restraint/predictions/{sys_name}_restraint/"
-	for file in glob.glob( f"{sys_dir}/{boltz_pred_sub_dir}*.cif" ):
+	for file in sorted( glob.glob(
+		f"{sys_dir}/{boltz_pred_sub_dir}{sys_name}_restraint_model_*.cif"
+	) ):
 		struct_file_list.append( file )
-	for file in glob.glob( f"{sys_dir}/{boltz_pred_sub_dir}confidence_*.json" ):
+	for file in sorted( glob.glob(
+		f"{sys_dir}/{boltz_pred_sub_dir}confidence_{sys_name}_restraint_model_*.json"
+	) ):
 		conf_file_list.append( file )
-	for file in glob.glob( f"{sys_dir}/{boltz_pred_sub_dir}pae_*.npz" ):
+	for file in sorted( glob.glob(
+		f"{sys_dir}/{boltz_pred_sub_dir}pae_{sys_name}_restraint_model_*.npz"
+	) ):
 		pae_file_list.append( file )
 
 	return struct_file_list, conf_file_list, pae_file_list
