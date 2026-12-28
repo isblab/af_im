@@ -36,7 +36,8 @@ class SimulateCrosslinks():
 		pdb_struct_dir: str,
 		jwalk_dir: str,
 		struct_format: str,
-		short_linker: float,
+		min_linker_length: float,
+		max_linker_length: float,
 		# long_linker: float,
 		num_xls: int,
 		cores: int,
@@ -49,7 +50,8 @@ class SimulateCrosslinks():
 		self.pdb_struct_dir = pdb_struct_dir
 		self.jwalk_dir = jwalk_dir
 		self.struct_format = struct_format
-		self.short_linker = short_linker
+		self.min_linker_length = min_linker_length
+		self.max_linker_length = max_linker_length
 		# self.long_linker = long_linker
 		self.num_xls = num_xls
 		self.cores = cores
@@ -103,7 +105,7 @@ class SimulateCrosslinks():
 			self.jwalk_logs = {
 			k:[[], 0] for k in ["failed_to_run_jwalk", "no_xls",
 				"entry_id_with_xls", "no_intra_xls", "no_inter_xls",
-				"too_few_short_xls", "no_fp_xls", "selected_entry_ids"
+				"too_few_xls", "no_fp_xls", "selected_entry_ids"
 				]
 			}
 
@@ -113,9 +115,6 @@ class SimulateCrosslinks():
 		For each entry, create the path for the JWalk XLs .csv file.
 		"""
 		for entry_id in self.pdb_ids_list:
-			# if self.aa1 == "LYS" and self.aa2 == "LYS":
-			# 	xl_file = f"{entry_id}_jwalk.csv"
-			# else:
 			xl_file = f"{entry_id}_jwalk.csv"
 			self.xl_file_paths[entry_id] = os.path.join(
 				self.jwalk_dir,
@@ -194,8 +193,6 @@ class SimulateCrosslinks():
 					self.jwalk_logs["entry_id_with_xls"][0].append( entry_id )
 					self.jwalk_logs["entry_id_with_xls"][1] += 1
 					xl_df.to_csv( xl_file, index = False )
-				# Remove the JWalk results dir.
-				# run_subprocess( ["rm", "-r", f"./Jwalk_results/"] )
 				# Log after processing each entry_id.
 				write_json( self.jwalk_logs, self.logs_file )
 		shutil.rmtree( "./Jwalk_results/" )
@@ -256,16 +253,6 @@ class SimulateCrosslinks():
 		An entry_id is selected only if it has short, long and FP XLs.
 		"""
 		for entry_id in self.jwalk_logs["entry_id_with_xls"][0]:
-			# # For reruns, ignore if entry_id was already rejected.
-			# skip = any( entry_id in self.jwalk_logs[k][0] 
-			# 		for k in [
-			# 			"no_inter_xls", "too_few_short_xls",
-			# 			"too_few_long_xls", "no_fp_xls"
-			# 			]
-			# 	)
-			# if skip:
-			# 	continue
-
 			xl_file = self.xl_file_paths[entry_id]
 			df = pd.read_csv( xl_file )
 			if self.inter_xls:
@@ -286,19 +273,12 @@ class SimulateCrosslinks():
 				self.jwalk_logs[key][1] += 1
 				continue
 
-			short_xl_df = self.select_short_linker_xls( xls = xls )
+			crosslinks = self.select_crosslinks( xls = xls )
 			# Skip an entry if no short XLs exist.
-			if len( short_xl_df ) < self.num_xls:
-				self.jwalk_logs["too_few_short_xls"][0].append( entry_id )
-				self.jwalk_logs["too_few_short_xls"][1] += 1
+			if len( crosslinks ) < self.num_xls:
+				self.jwalk_logs["too_few_xls"][0].append( entry_id )
+				self.jwalk_logs["too_few_xls"][1] += 1
 				continue
-
-			# long_xl_df = self.select_long_linker_xls( xls = xls )
-			# # Skip an entry if no long XLs exist.
-			# if len( long_xl_df ) < self.num_xls and entry_id not in self.jwalk_logs["too_few_long_xls"][0]:
-			# 	self.jwalk_logs["too_few_long_xls"][0].append( entry_id )
-			# 	self.jwalk_logs["too_few_long_xls"][1] += 1
-			# 	continue
 
 			fp_xl_df = self.select_fp_xls( xls = xls )
 			# Skip an entry if no FP XLs exist.
@@ -308,17 +288,16 @@ class SimulateCrosslinks():
 				continue
 
 			self.xls_dict[entry_id] = {
-				"short_xls": short_xl_df,
-				# "long_xls": long_xl_df,
+				"tp_xls": crosslinks,
 				"fp_xls": fp_xl_df
 			}
 
 
-	def select_short_linker_xls( self,
+	def select_crosslinks( self,
 		xls: pd.DataFrame
 	) -> pd.DataFrame:
 		"""
-		Select XLs with SASD <self.short_linker length.
+		Select XLs with SASD min-max linker length.
 		XL file format: prot1,res1,prot2,res2
 
 		Inputs:
@@ -327,47 +306,16 @@ class SimulateCrosslinks():
 
 		Returns:
 		----------
-		short_xl_df: dataframe containing XLs with Ca-Ca distance
-			<short_linker length.
+		crosslinks: dataframe containing crosslinks with SASD within min-max bounds.
 		"""
-		short_xl_df = pd.DataFrame()
-		short_xls = xls.loc[xls["SASD"] <= self.short_linker]
+		crosslinks = pd.DataFrame()
+		selected_xls = xls.loc[xls["SASD"] <= self.max_linker_length]
+		selected_xls = selected_xls.loc[xls["SASD"] > self.min_linker_length]
 		for i in [1, 2]:
-			short_xl_df[f"prot{i}"] = short_xls[f"Atom{i}"].str.split( r'-{1,2}' ).str[2]
-			short_xl_df[f"res{i}"] = short_xls[f"Atom{i}"].str.split( r'-{1,2}' ).str[1]
-		short_xl_df = short_xl_df.reset_index( drop = True )
-		
-		return short_xl_df
-
-
-	# def select_long_linker_xls(
-	# 	self,
-	# 	xls: pd.DataFrame
-	# ) -> pd.DataFrame:
-	# 	"""
-	# 	Select XLs with SASD <self.long_linker length.
-	# 	XL file format: prot1,res1,prot2,res2
-
-	# 	Inputs:
-	# 	----------
-	# 	xls: dataframe containing JWalk predicted XLs.
-
-	# 	Returns:
-	# 	----------
-	# 	long_xl_df: dataframe containing XLs with Ca-Ca distance
-	# 		>short_linker and <=long_linker length.
-	# 	"""
-	# 	long_xl_df = pd.DataFrame()
-	# 	long_xls = xls.loc[
-	# 		( xls["SASD"] > self.short_linker ) &
-	# 		( xls["SASD"] <= self.long_linker )
-	# 	]
-	# 	for i in [1, 2]:
-	# 		long_xl_df[f"prot{i}"] = long_xls[f"Atom{i}"].str.split( r'-{1,2}' ).str[2]
-	# 		long_xl_df[f"res{i}"] = long_xls[f"Atom{i}"].str.split( r'-{1,2}' ).str[1]
-
-	# 	long_xl_df = long_xl_df.reset_index( drop = True )
-	# 	return long_xl_df
+			crosslinks[f"prot{i}"] = selected_xls[f"Atom{i}"].str.split( r'-{1,2}' ).str[2]
+			crosslinks[f"res{i}"] = selected_xls[f"Atom{i}"].str.split( r'-{1,2}' ).str[1]
+		selected_xls = crosslinks.reset_index( drop = True )
+		return crosslinks
 
 
 	def select_fp_xls(
@@ -376,9 +324,9 @@ class SimulateCrosslinks():
 	) -> pd.DataFrame:
 		"""
 		Select FP XLs with SASD >self.short_linker length+20 angstorm.
-			We consider that XLs greater than the short linker lengtn+20 angstorm
+			We consider that XLs greater than the max linker lengtn+20 angstorm
 				as false positives.
-			These XLs can physically form but are implausible at the short
+			These XLs can physically form but are implausible at the max
 				linger length (adversarial XLs).
 			Sort the FP XLs in descending order.
 		XL file format: prot1,res1,prot2,res2
@@ -400,123 +348,4 @@ class SimulateCrosslinks():
 
 		fp_xl_df = fp_xl_df.reset_index( drop = True )
 		return fp_xl_df
-
-
-
-
-
-
-
-	# def get_tp_xls( self, xl_df: pd.DataFrame ) -> pd.DataFrame:
-	# 	"""
-	# 	Obtain true positive (TP) XLs.
-	# 		XLs with distance <= max bound.
-	# 	"""
-	# 	tp_xl_df = copy.copy( xl_df )
-	# 	# Using SASD provides more accurate XLs.
-	# 	tp_xl_df = tp_xl_df.loc[tp_xl_df["SASD"] <= self.xl_max_bound]
-	# 	return tp_xl_df
-
-
-	# def get_fp_xls( self, xl_df: pd.DataFrame ) -> pd.DataFrame:
-	# 	"""
-	# 	JWalk provided XLs are all TPs. We consider XLs above a certain
-	# 		SASD noisy XLs or FP.
-	# 	Obtain false positive (FP) XLs.
-	# 		We consider XLs with distance > the (max bound + 10A) as FP.
-	# 		We further sort them in descending order based on SASD.
-	# 	"""
-	# 	fp_xl_df = copy.copy( xl_df )
-	# 	# Using SASD provides more accurate XLs.
-	# 	fp_xl_df = fp_xl_df.loc[fp_xl_df["SASD"] > self.xl_max_bound+10.0]
-	# 	fp_xl_df.sort_values( by = "SASD", ascending = False, inplace = True )
-	# 	return fp_xl_df
-
-
-	# def get_interprotein_xls( self, df: pd.DataFrame ) -> pd.DataFrame:
-	# 	"""
-	# 	JWalk provides the following info:
-	# 		Index, Model (input file name)
-	# 		Atom1 --> AA-RES-CHAIN-CA
-	# 		Atom2 --> AA-RES-CHAIN-CA
-	# 			Atom field may have 1 or 2 hyphens.
-	# 		SASD --> Solvent accessible surface distance.
-	# 		Eculidean distance --> distance between CA atoms.
-	# 	Fetch all inter-protein XLs for which the SASD is less than xl_max_bound.
-	# 	Note: In some cases. JWalk adds "--" instead of "-" (e.g. 8sjj.
-	# 	"""
-	# 	inter = df[df["Atom1"].str.split( r'-{1,2}' ).str[2] != df["Atom2"].str.split( r'-{1,2}' ).str[2]]
-
-	# 	# Extract chain ID and res no.
-	# 	interprotein_xls = pd.DataFrame()
-	# 	for i in [1, 2]:
-	# 		interprotein_xls[f"prot{i}"] = inter[f"Atom{i}"].str.split( r'-{1,2}' ).str[2]
-	# 		interprotein_xls[f"res{i}"] = inter[f"Atom{i}"].str.split( r'-{1,2}' ).str[1]
-
-	# 	interprotein_xls = interprotein_xls.reset_index( drop = True )
-
-	# 	return interprotein_xls
-
-
-	# def get_xls_for_entry_id( self, entry_id: str ):
-	# 	"""
-	# 	Given an entry_ids, obtain inter-protein XLs.
-	# 	JWalk needs the PDB file in the current dir to run.
-	# 	Instead of moving to the PDB dir, I am copying the
-	# 		PDB to the current dir and running JWalk.
-	# 	This allows to parallelize JWalk.
-	# 	"""
-	# 	logs = {}
-	# 	struct_file = os.path.join( self.pdb_struct_dir,
-	# 								f"{entry_id}.{self.struct_format}" )
-
-	# 	# Copy PDB file to current dir.
-	# 	run_subprocess( ["cp", f"{struct_file}", "./"] )
-
-	# 	self.run_jwalk( entry_id )
-	# 	print( f"JWalk run complete for {entry_id}." )
-
-	# 	xl_df = self.parse_jwalk_output( entry_id )
-
-	# 	if xl_df is None:
-	# 		tp_inter_xls, fp_inter_xls = None, None
-	# 		logs["failed_to_run_jwalk"] = entry_id
-	# 	else:
-	# 		tp_xls = self.get_tp_xls( xl_df )
-	# 		tp_inter_xls = self.get_interprotein_xls( tp_xls )
-	# 		fp_xls = self.get_fp_xls( xl_df )
-	# 		fp_inter_xls = self.get_interprotein_xls( fp_xls )
-
-	# 		if tp_inter_xls.shape[0] == 0:
-	# 			logs["no_inter_xls"]  = [entry_id]
-	# 			tp_inter_xls, fp_inter_xls = None, None
-
-	# 		elif tp_inter_xls.shape[0] < self.min_inter_xls:
-	# 			logs["too_few_xls"]  = [entry_id]
-	# 			tp_inter_xls, fp_inter_xls = None, None
-
-	# 	# remove PDB file from current dir.
-	# 	run_subprocess( ["rm", f"./{entry_id}.{self.struct_format}"] )
-	# 	print( f"Completed for {entry_id}." )
-	# 	return entry_id, tp_inter_xls, fp_inter_xls, logs
-
-
-	# def get_xls_serially( self ):
-	# 	"""
-	# 	Obtain XLs serially for the given entry_id's.
-	# 	"""
-	# 	for idx, entry_id in enumerate( self.pdb_ids_list ):
-	# 		entry_id, tp_inter_xls, fp_inter_xls, logs = self.get_xls_for_entry_id( entry_id )
-	# 		if tp_inter_xls is None:
-	# 			for k in logs:
-	# 				self.jwalk_logs[k][0].extend( logs[k] )
-	# 				self.jwalk_logs[k][1] += len( logs[k] )
-	# 		else:
-	# 			print( f"{idx}/{len( self.pdb_ids_list )} --> {entry_id}" )
-	# 			print( f"TP inter-protein XLs = {tp_inter_xls.shape[0]}" +
-	# 				f"\tFP inter-protein XLs = {fp_inter_xls.shape[0]}" )
-	# 			self.xls_dict[entry_id] = {"tp_xls": tp_inter_xls,
-	# 										"fp_xls": fp_inter_xls,
-	# 										"count_tp_xls": tp_inter_xls.shape[0]}
-	# 	run_subprocess( ["rm", "-r", f"./Jwalk_results/"] )
 
