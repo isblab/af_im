@@ -112,10 +112,14 @@ class Molprobity():
 		summary_dict: dict containng various MolProbity metrics.
 		"""
 		molprob_cmd = [
-						"phenix.molprobity",
-						f"{model_file}",
-						f"output.prefix={output_dir}"
-						]
+			"phenix.molprobity",
+			f"{model_file}",
+			f"output.prefix={output_dir}",
+			"pdb_interpretation.max_reasonable_bond_distance=1000",
+			"pdb_interpretation.proceed_with_excessive_length_bonds=True",
+			# Stops MoLprobity from auto-linking broken fragments; we only want the metrics.
+			"pdb_interpretation.automatic_linking.link_none=True"
+		]
 
 		run_subprocess( command = molprob_cmd )
 		summary_dict = self.get_molprobity_validation_summary(
