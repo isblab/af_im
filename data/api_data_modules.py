@@ -774,6 +774,7 @@ class SeqResDict():
 		pdb_ids_list: List[str],
 		pdb_struct_dir: str,
 		cores: int,
+		min_chain_length: int,
 		max_sys_length: int,
 		frac_coverage: float,
 		exclude_monomer: bool = True,
@@ -785,6 +786,7 @@ class SeqResDict():
 		self.pdb_struct_dir = pdb_struct_dir
 
 		self.cores = cores
+		self.min_chain_length = min_chain_length
 		self.max_sys_length = max_sys_length
 		self.frac_coverage = frac_coverage
 		self.exclude_monomer = exclude_monomer
@@ -818,7 +820,8 @@ class SeqResDict():
 		"""
 		self.cif_logs = {
 		k:[[], 0] for k in [
-			"no_protein_entity", "monomer", "homomer", "heteromer",
+			"non_protein_entity_present", "no_protein_entity",
+			"monomer", "homomer", "heteromer", "short_chain",
 			"exceed_max_length", "low_coverage", "length_mismatch",
 			"non_standard_aa"
 			]
@@ -883,6 +886,7 @@ class SeqResDict():
 		hier_logs = {}
 		total_length = 0
 		coverage = []
+		short_chain = False
 		success = True
 		
 		for entity_id in prot_entity_ids:
@@ -916,6 +920,8 @@ class SeqResDict():
 
 				resolved_len = np.count_nonzero( mask[start_idx:end_idx+1] )
 				chain_len = len( mask[start_idx:end_idx+1] )
+				if chain_len < self.min_chain_length:
+					short_chain = True
 				total_length += chain_len
 
 				coverage.append( resolved_len/chain_len )
@@ -958,7 +964,7 @@ class SeqResDict():
 		if not success:
 			hier = None
 
-		return hier, coverage, total_length, hier_logs
+		return hier, coverage, short_chain, total_length, hier_logs
 
 
 	def get_cif_dict_for_entry( self, entry_id: str ):
@@ -972,6 +978,7 @@ class SeqResDict():
 			raise FileNotFoundError( f"{file} not found..." )
 
 		obj = MmcifDictParser( file )
+		all_poly_entity_ids = obj.get_polymer_entity_ids()
 		prot_entity_ids, _ = obj.get_protein_entity_ids()
 		prot_chain_ids = obj.get_protein_asym_ids()
 		resolution = obj.get_resolution()
@@ -981,7 +988,13 @@ class SeqResDict():
 
 		del obj
 
-		if len( prot_chain_ids ) == 0:
+		# If non-protein entities are present.
+		if len( all_poly_entity_ids ) != len( prot_entity_ids ):
+			logs["non_protein_entity_present"] = entry_id
+			cif_dict = None
+			coverage = []
+		# If protein entity is present.
+		elif len( prot_entity_ids ) == 0:
 			logs["no_protein_entity"] = entry_id
 			cif_dict = None
 			coverage = []
@@ -1003,6 +1016,7 @@ class SeqResDict():
 		else:
 			( cif_dict,
 				coverage,
+				short_chain,
 				total_length,
 				hier_logs ) = self.build_hierarchy( entry_id,
 														prot_entity_ids,
@@ -1013,6 +1027,9 @@ class SeqResDict():
 					if hier_logs[k]:
 						logs[k] = entry_id
 
+			if short_chain:
+				logs["short_chain"] = entry_id
+				cif_dict = None
 			if total_length > self.max_sys_length:
 				logs["exceed_max_length"] = entry_id
 				cif_dict = None
