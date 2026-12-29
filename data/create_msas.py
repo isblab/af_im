@@ -575,7 +575,11 @@ class MsaPipeline():
 		return feature_dict
 
 	################################################################################
-	def prepare_input( self, sys_name: str ):
+	def prepare_input(
+		self,
+		sys_name: str,
+		single_seq_mode: bool = False
+	):
 		"""
 		Taken from run_pretrained_openfold.py -> main().
 		Create input features for running AF2.
@@ -680,6 +684,11 @@ class MsaPipeline():
 			seqs,
 			data_processor
 		)
+
+		if single_seq_mode:
+			print( "Single sequnce mode ON..." )
+			for k in ["msa", "msa_mask"]:
+				feature_dict["msa"] = feature_dict[k][:, 0].reshape( 1, -1 )
 
 		processed_feature_dict = self.feature_processor.process_features(
 			feature_dict, mode = "predict", is_multimer = self.is_multimer
