@@ -40,10 +40,7 @@ class CreateBenchmark():
 		Map all chain IDs to the corresponding entity ID
 			to model ambiguity.
 		Create the following input files for each system:
-			XLs dataset containing:
-				TP Xls with short inker.
-				TP Xls with long inker.
-				FP Xls with short inker.
+			XLs dataset containing Xls within max_linker length
 			Config file containing the the sequence and
 				restraint info for the system.
 		Note: True positive (TP/tp); False positive (FP/fp); Cross-link (XL)
@@ -158,7 +155,7 @@ class CreateBenchmark():
 			chain IDs associated with the entity.
 		"""
 		for sys_name in self.benchmark_pdb_ids:
-			for xl_type in ["short_xls", "fp_xls"]:
+			for xl_type in ["tp_xls", "fp_xls"]:
 				if xl_type not in self.jwalk_xls_dict[sys_name]:
 					raise KeyError( f"XL type - {xl_type} does" +
 						"not exist for sys_name = {sys_name}..." )
@@ -254,8 +251,7 @@ class CreateBenchmark():
 		) -> pd.DataFrame:
 		"""
 		Create an XL datset comprising the requires no. of TP and FP XLs.
-		Select the specified no. of TP short linker
-			XLs and FP XLs.
+		Select the specified no. of TP linker XLs and FP XLs.
 
 		Inputs:
 		----------
@@ -264,9 +260,6 @@ class CreateBenchmark():
 		fp_xls_df: pd.dataFrame containing FP XLs in the following format
 			prot1,res1,prot2,res2
 		num_tp_xls, num_fp_xls: no. of TP/FP Xls to be selected.
-		frac_tp: fraction of TP XLs required.
-		frac_fp: fraction of FP XLs required.
-		max_xls: max no. of XLs required.
 
 		Returns:
 		----------
@@ -292,27 +285,22 @@ class CreateBenchmark():
 
 	def create_xl_dataset( self ):
 		"""
-		For each system, create the following three XL datasets:
-			short linker XLs: containing TP XLs with Ca-ca distance
-				<short_linker length specified in the config file.
-			# 2. long linker XLs: containing TP XLs with Ca-ca distance
-			# 	>short_linker length and <= long_linker length
-			# 	specified in the config file.
-			# 3. FP XLs: create a dataset comprising only FP Xls.
+		For each system, create a dataset containing the specified no. of TP
+			and FP XLs.
 		"""
 		num_tp_xls = self.dataset_configs.jwalk.num_inter_tp_xls
 		num_fp_xls = self.dataset_configs.jwalk.num_inter_fp_xls
 
 		for sys_name in self.jwalk_xls_dict:
-			short_xls = self.xl_mixer(
-				tp_xls_df = self.jwalk_xls_dict[sys_name]["short_xls"],
+			crosslinks = self.xl_mixer(
+				tp_xls_df = self.jwalk_xls_dict[sys_name]["tp_xls"],
 				fp_xls_df = self.jwalk_xls_dict[sys_name]["fp_xls"],
 				num_tp_xls = num_tp_xls,
 				num_fp_xls = num_fp_xls
 			)
 
 			self.xl_datasets[sys_name] = {
-				"short_xls": short_xls
+				"crosslinks": crosslinks
 			}
 
 	################################################################################
@@ -330,14 +318,13 @@ class CreateBenchmark():
 		----------
 		xl_file: .csv file path for XLs.
 		"""
-		short_xl_file = get_xl_file_path(
+		xl_file = get_xl_file_path(
 			base_dir = self.base_dir,
 			benchmark_name = self.benchmark_name,
 			sys_name = sys_name,
-			# xl_type = "short",
 			xl_file_suff = self.dataset_configs.jwalk.xl_file_suff
 			)
-		return short_xl_file
+		return xl_file
 
 	################################################################################
 	def create_sys_dir( self, sys_name: str ) -> str:
@@ -465,12 +452,8 @@ class CreateBenchmark():
 					{},
 					{}
 				},
-				"short_xl_restraint": {},
-					restraint info for XLs with short linker length.
-				"long_xl_restraint": {},
-					restraint info for XLs with long linker length.
-				"fp_xl_restraint": {}
-					restraint info for FP XLs.
+				"xl_restraint": {},
+					restraint info for XLs with max linker length.
 			}
 
 		Inputs:
@@ -489,24 +472,13 @@ class CreateBenchmark():
 			sys_name = sys_name
 		)
 		sys_dict = {
-		# f"System_{sys_name}": {
 			"name": sys_name,
 			"entity": entities,
-			"short_xl_restraint": {
-				"xl_max_bound": self.dataset_configs.jwalk.short_linker,
+			"xl_restraint": {
+				"xl_max_bound": self.dataset_configs.jwalk.max_linker_length,
 				"file_name": xl_file,
-			},
-			# "long_xl_restraint": {
-			# 	"xl_max_bound": self.dataset_configs.jwalk.long_linker,
-			# 	"file_name": long_xl_file,
-			# },
-			# "fp_xl_restraint": {
-			# 	# FP XLs are evaluated at short_linker length.
-			# 	"xl_max_bound": self.dataset_configs.jwalk.short_linker,
-			# 	"file_name": fp_xl_file,
-			# }
+			}
 		}
-		# }
 		return sys_dict
 
 
@@ -548,7 +520,7 @@ class CreateBenchmark():
 			Aka entry_id.
 		"""
 		xl_file = self.get_sys_xl_file_paths( sys_name = sys_name )
-		xl_df = self.xl_datasets[sys_name]["short_xls"]
+		xl_df = self.xl_datasets[sys_name]["crosslinks"]
 		xl_df.to_csv( xl_file, index = False )
 
 	################################################################################
@@ -581,9 +553,9 @@ class CreateBenchmark():
 			Stoichiometry
 			Residue positions
 			Total length
-			Total Short linker XLs
+			Total TP XLs
 			Total FP XLs
-			Selected Short linker XLs
+			Selected TP XLs
 		"""
 		flat_dict = {k:[] for k in [
 			"PDB ID", "Polymer entity",
@@ -591,9 +563,9 @@ class CreateBenchmark():
 			"Stoichiometry",
 			"Residue positions",
 			"Total length",
-			"Total short linker XLs",
+			"Total TP XLs",
 			"Total FP XLs",
-			"Selected short linker XLs",
+			"Selected TP+FP XLs",
 			]}
 		for sys_name in self.benchmark_pdb_ids:
 			entity_ids = list( self.seqres_dict[sys_name].keys() )
@@ -620,15 +592,15 @@ class CreateBenchmark():
 			flat_dict["Residue positions"].append( ",".join( pos ) )
 			flat_dict["Total length"].append( total_length )
 			# Log the total no. of XLs.
-			flat_dict["Total short linker XLs"].append(
-				self.jwalk_xls_dict[sys_name]["short_xls"].shape[0]
+			flat_dict["Total TP XLs"].append(
+				self.jwalk_xls_dict[sys_name]["tp_xls"].shape[0]
 			)
 			flat_dict["Total FP XLs"].append(
 				self.jwalk_xls_dict[sys_name]["fp_xls"].shape[0]
 			)
 			# Log the no. of XLs that were selected.
-			flat_dict["Selected short linker XLs"].append(
-				self.xl_datasets[sys_name]["short_xls"].shape[0]
+			flat_dict["Selected TP+FP XLs"].append(
+				self.xl_datasets[sys_name]["crosslinks"].shape[0]
 			)
 
 		df = pd.DataFrame( flat_dict )
