@@ -8,8 +8,7 @@ from multiprocessing import Pool
 import tqdm
 import numpy as np
 
-from utils.utils import run_subprocess
-from utils.tools import ( load_ensemble, compute_rmsd, usalign, get_alignment_score )
+from utils.tools import ( usalign, get_alignment_score )
 
 class StructuralSimilarity():
 	"""
@@ -27,9 +26,12 @@ class StructuralSimilarity():
 	tmp_dir_path: path for a temporary dir to store intermediate files.
 	cpu_cores: no. of CPU coress to be used for parallelizing DockQ computation.
 	mol, mm, ter: see utils/tools/usalign()
+	skip_self: if True, skip computing TM-score if model_id1==model_id2.
+	skip_full_sim_mat: if True, skip computing all-vs-all structure similarity.
 	"""
 	def __init__(
 		self,
+		usalign_exec: str,
 		model_ids1: List[int],
 		model_files1: List[str],
 		model_ids2: List[int],
@@ -38,16 +40,19 @@ class StructuralSimilarity():
 		cpu_cores: int,
 		mol: str = "prot",
 		mm: int = 1,
-		ter: int = 1
+		ter: int = 1,
+		skip_self: bool = True,
+		skip_full_sim_mat: bool = False
 	):
-		self.usalign_script = "USalign"
+		self.usalign_script = usalign_exec
 		self.model_ids1 = model_ids1
 		self.model_files1 = model_files1
 		self.model_ids2 = model_ids2
 		self.model_files2 = model_files2
 		self.tmp_dir_path = tmp_dir_path
-
 		self.cpu_cores = cpu_cores
+		self.skip_self  = skip_self
+		self.skip_full_sim_mat = skip_full_sim_mat
 		# USalign parameters
 		self.mol = mol
 		self.mm = mm
@@ -74,7 +79,6 @@ class StructuralSimilarity():
 		Create a temporary dir for storing intermediate
 			files for rmsd computation.
 		"""
-		# self.tmp_dir = os.path.join( self.analysis_dir, "rmsd_tmp" )
 		os.makedirs( self.tmp_dir_path, exist_ok = True )
 
 
@@ -106,8 +110,14 @@ class StructuralSimilarity():
 		"""
 		parallel_input = []
 		total = 0
-		for m1, f1 in zip( self.model_ids1, self.model_files1 ):
-			for m2, f2 in zip( self.model_ids2, self.model_files2 ):
+		for i, ( m1, f1 ) in enumerate( zip( self.model_ids1, self.model_files1 ) ):
+			for j, ( m2, f2 ) in enumerate( zip( self.model_ids2, self.model_files2 ) ):
+				if self.skip_self:
+					if m1 == m2:
+						continue
+				if self.skip_full_sim_mat:
+					if i < j:
+						continue
 				parallel_input.append(
 					( m1, f1, m2, f2 )
 				)
@@ -130,18 +140,15 @@ class StructuralSimilarity():
 		}
 		"""
 		parallel_input, total = self.prepr_input_for_parallel()
-		# model1s = list( zip( self.model_ids1, self.model_files1 ) )
 		with Pool( self.cpu_cores ) as p:
 			for result in tqdm.tqdm(
 				p.imap_unordered(
 					self.compute_structural_similarity_sequentially,
 					parallel_input,
-					# model1s,
 					chunksize = self.cpu_cores//2
 				),
 				desc = "USalign",
 				total = total
-				# total = len( model1s )
 			):
 				model_id1, model_id2, rmsd, tm = result
 				if model_id1 not in self.similarity_dict:
@@ -150,8 +157,6 @@ class StructuralSimilarity():
 				self.similarity_dict[model_id1][model_id2] = {
 					"rmsd": rmsd, "tm": tm
 				}
-				# model_id1, sim_dict = result
-				# self.similarity_dict[model_id1] = sim_dict
 
 
 	def compute_structural_similarity_sequentially(
@@ -163,11 +168,7 @@ class StructuralSimilarity():
 		Compute the similarity of the model1 with all models in set 2 (model_ids2).
 		This is done sequentially.
 		"""
-		# sim_dict = {}
-		# model_id1, model_file1 = model1
 		model_id1, model_file1, model_id2, model_file2 = input_pair
-		# for i, model_id2 in enumerate( self.model_ids2 ):
-			# model_file2 = self.model_files2[i]
 		rmsd, tm = self.get_similarity_from_usalign(
 			model_id1 = model_id1,
 			model_file1 = model_file1,
@@ -175,11 +176,6 @@ class StructuralSimilarity():
 			model_file2 = model_file2
 		)
 		return model_id1, model_id2, rmsd, tm
-		# 	sim_dict[model_id2] = {
-		# 		"rmsd": rmsd,
-		# 		"tm": tm
-		# 	}
-		# return model_id1, sim_dict
 
 
 	def get_similarity_from_usalign(

@@ -1,7 +1,7 @@
 """
 Contains moduole for computing the DOckQ score between two sets of models.
 """
-from typing import List, Tuple, Dict, Iterable
+from typing import List, Tuple, Dict, Any
 import os, shutil
 from multiprocessing import Pool
 import tqdm
@@ -32,33 +32,36 @@ class DockQ():
 		For predicted models, the chain IDs may not be the native chain IDs.
 	tmp_dir_path: path for a temporary dir to store intermediate files.
 	cpu_cores: no. of CPU coress to be used for parallelizing DockQ computation.
+	skip_self: if True, skip computing DockQ if model_id1==model_id2.
+	skip_full_sim_mat: if True, skip computing all-vs-all interface similarity.
 	"""
 	def __init__(
 		self,
-		model_ids1: List[int],
+		model_ids1: List[Any],
 		model_files1: List[str],
-		model_ids2: List[int],
+		model_ids2: List[Any],
 		model_files2: List[str],
 		# native_sys_chain_map: Dict[str, str],
 		# use_native_chains_for_model2: bool,
 		tmp_dir_path: str,
 		cpu_cores: int,
+		skip_self: bool = True,
+		skip_full_sim_mat: bool = False
 	):
 		self.model_ids1 = model_ids1
 		self.model_files1 = model_files1
 		self.model_ids2 = model_ids2
 		self.model_files2 = model_files2
 		self.tmp_dir_path = tmp_dir_path
-
-		# self.use_native_chains_for_model2 = use_native_chains_for_model2
-		# self.native_sys_chain_map = native_sys_chain_map
-
 		self.cpu_cores = cpu_cores
-
+		self.skip_self  = skip_self
+		self.skip_full_sim_mat = skip_full_sim_mat
 		# Dict to store remapped file paths.
 		self.remapped_dict = {}
 		# Dict to store the structural similarity.
 		self.dockq_dict = {}
+		# Log the errored cases.
+		self.log_err = {}
 
 
 	def forward( self ):
@@ -189,10 +192,14 @@ class DockQ():
 		"""
 		parallel_input = []
 		total = 0
-		# for m1, f1 in zip( self.model_ids1, self.remapped_dict["model_files1"] ):
-		# 	for m2, f2 in zip( self.model_ids2, self.remapped_dict["model_files2"] ):
-		for m1, f1 in zip( self.model_ids1, self.model_files1 ):
-			for m2, f2 in zip( self.model_ids2, self.model_files2 ):
+		for i, ( m1, f1 ) in enumerate( zip( self.model_ids1, self.model_files1 ) ):
+			for j, ( m2, f2 ) in enumerate( zip( self.model_ids2, self.model_files2 ) ):
+				if self.skip_self:
+					if m1 == m2:
+						continue
+				if self.skip_full_sim_mat:
+					if i < j:
+						continue
 				out_file = os.path.join(
 					self.tmp_dir_path,
 					f"dockq_out_{m1}-{m2}.txt"
@@ -225,7 +232,6 @@ class DockQ():
 				p.imap_unordered(
 					self.compute_dockq_sequential,
 					parallel_input,
-					chunksize = self.cpu_cores//2
 				),
 				desc = "DockQ",
 				total = total
@@ -256,10 +262,6 @@ class DockQ():
 		dockq score: DockQ score for the given models.
 		"""
 		model_id1, model_file1, model_id2, model_file2, out_file, err_file = input_pair
-		# d = dockq(
-		# 	native_file = model_file1,
-		# 	model_file = model_file2
-		# )
 		d = dockq_cli(
 			native_file = model_file1,
 			model_file = model_file2,
