@@ -38,12 +38,14 @@ class SimulateCrosslinks():
 		struct_format: str,
 		min_linker_length: float,
 		max_linker_length: float,
-		# long_linker: float,
 		num_xls: int,
 		cores: int,
+		fp_xls_offset: int = 20,
 		aa1: str = "LYS",
 		aa2: str = "LYS",
-		identical_xl_residues: bool = True
+		identical_xl_residues: bool = True,
+		inter_xls: bool = True,
+		reinit_logs: bool = False
 		):
 		self.jwalk_exec = jwalk_exec
 		self.pdb_ids_list = pdb_ids_list
@@ -58,10 +60,12 @@ class SimulateCrosslinks():
 		self.aa1 = aa1
 		self.aa2 = aa2
 		self.identical_xl_residues = identical_xl_residues
+		# Distanace offset to consider a FP XL
+		self.fp_xls_offset = fp_xls_offset
 		# If True, select only inter-protein XLs else intra-protein XLs
-		self.inter_xls = True
+		self.inter_xls = inter_xls
 		# If true, reinitialize logs even when the file exists.
-		self.reinit_logs = False
+		self.reinit_logs = reinit_logs
 
 		self.xl_file_paths = {}
 		self.xls_dict = {}
@@ -273,7 +277,7 @@ class SimulateCrosslinks():
 				self.jwalk_logs[key][1] += 1
 				continue
 
-			crosslinks = self.select_crosslinks( xls = xls )
+			crosslinks = self.select_tp_xls( xls = xls )
 			# Skip an entry if no short XLs exist.
 			if len( crosslinks ) < self.num_xls:
 				self.jwalk_logs["too_few_xls"][0].append( entry_id )
@@ -293,7 +297,7 @@ class SimulateCrosslinks():
 			}
 
 
-	def select_crosslinks( self,
+	def select_tp_xls( self,
 		xls: pd.DataFrame
 	) -> pd.DataFrame:
 		"""
@@ -314,7 +318,7 @@ class SimulateCrosslinks():
 		for i in [1, 2]:
 			crosslinks[f"prot{i}"] = selected_xls[f"Atom{i}"].str.split( r'-{1,2}' ).str[2]
 			crosslinks[f"res{i}"] = selected_xls[f"Atom{i}"].str.split( r'-{1,2}' ).str[1]
-		selected_xls = crosslinks.reset_index( drop = True )
+		crosslinks = crosslinks.reset_index( drop = True )
 		return crosslinks
 
 
@@ -323,7 +327,7 @@ class SimulateCrosslinks():
 		xls: pd.DataFrame
 	) -> pd.DataFrame:
 		"""
-		Select FP XLs with SASD >self.short_linker length+20 angstorm.
+		Select FP XLs with SASD >self.max_linker_length length+20 angstorm.
 			We consider that XLs greater than the max linker lengtn+20 angstorm
 				as false positives.
 			These XLs can physically form but are implausible at the max
@@ -340,7 +344,7 @@ class SimulateCrosslinks():
 		fp_xl_df: dataframe containing FP XLs.
 		"""
 		fp_xl_df = pd.DataFrame()
-		fp_xls = xls.loc[xls["SASD"] > self.short_linker+20]
+		fp_xls = xls.loc[xls["SASD"] > self.max_linker_length+self.fp_xls_offset]
 		fp_xls = fp_xls.sort_values( by = "SASD", ascending = False )
 		for i in [1, 2]:
 			fp_xl_df[f"prot{i}"] = fp_xls[f"Atom{i}"].str.split( r'-{1,2}' ).str[2]
