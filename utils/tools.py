@@ -222,6 +222,7 @@ def dockq_cli( native_file: str, model_file: str, out_file: str, err_file: str )
 		in the input structures.
 	We just read the Total DockQ line. Example,
 		Total DockQ over 3 native interfaces: 0.653 with BAC:ABC model:native mapping
+	--short prints results in a more compact form.
 
 	Inputs:
 	----------
@@ -244,6 +245,7 @@ def dockq_cli( native_file: str, model_file: str, out_file: str, err_file: str )
 
 	# If no interface found, DockQ will error out.
 	if stderr_file is None:
+		dockq = 0.0
 		f = open_file_handler( out_file, "r" )
 		for line in f.readlines():
 			if "Total DockQ over " in line:
@@ -294,7 +296,7 @@ def usalign(
 	stdout_file = os.path.join( tmp_dir, f"model_{model_id1}_{model_id2}.txt" )
 	stderr_file = os.path.join( tmp_dir, f"error_{model_id1}_{model_id2}.txt" )
 
-	cmd = [f"./{usalign_script}", 
+	cmd = [f"{usalign_script}", 
 			f"{model1_file}",
 			f"{model2_file}",
 			"-mol", f"{mol}",
